@@ -208,7 +208,7 @@ function workdays(){const out=[];let d=qNow().date;for(let i=0;out.length<Math.m
 
 /* ---------- Outlook links (open the person's own Outlook, nothing is sent automatically) ---------- */
 function outlookEvent(b){const p=new URLSearchParams({subject:b.title,startdt:toISO(b.date,b.start),enddt:toISO(b.date,b.end),location:roomName(b.room_id),body:`Room booked: ${roomName(b.room_id)}, ${dLabel(b.date)} ${fmt12(b.start)}–${fmt12(b.end)} (Qatar time).`});
- if((b.attendees||[]).length)p.set('to',b.attendees.join(','));return'https://outlook.office.com/calendar/deeplink/compose?'+p.toString().replace(/\+/g,'%20')}
+ const to=[...new Set([...(b.attendees||[]),...((cfg.watchers&&cfg.watchers.length)?cfg.watchers:['nicka@watadqatar.com'])].map(x=>String(x).trim().toLowerCase()).filter(x=>x&&x!==me))];if(to.length)p.set('to',to.join(','));return'https://outlook.office.com/calendar/deeplink/compose?'+p.toString().replace(/\+/g,'%20')}
 function outlookMail(to,subject,body){const p=new URLSearchParams({to:to.join(','),subject,body});return'https://outlook.office.com/mail/deeplink/compose?'+p.toString().replace(/\+/g,'%20')}
 function changeMail(b,kind,note,old){const to=[...new Set([b.owner_email,...(b.attendees||[])])];
  const was=`${roomName(old.room_id)}, ${dLabel(old.date)}, ${fmt12(old.start)}–${fmt12(old.end)}`;
@@ -220,7 +220,7 @@ function changeMail(b,kind,note,old){const to=[...new Set([b.owner_email,...(b.a
 async function loadAll(){
  const from=new Date(new Date(qNow().date+'T00:00:00+03:00').getTime()-864e5).toISOString();
  const{data,error}=await sb.rpc('rb_load',{p_email:me,p_since:from});if(error)throw error;
- rooms=data.rooms||[];const st=data.settings;if(st)cfg={open:String(st.open_time).slice(0,5),close:String(st.close_time).slice(0,5),days:st.work_days,ahead:st.days_ahead,domain:st.allowed_domain};
+ rooms=data.rooms||[];const st=data.settings;if(st)cfg={open:String(st.open_time).slice(0,5),close:String(st.close_time).slice(0,5),days:st.work_days,ahead:st.days_ahead,domain:st.allowed_domain,watchers:st.calendar_watchers};
  admins=(data.admins||[]).map(x=>String(x).toLowerCase());adminEmail=!!data.is_admin_email;isAdmin=adminEmail&&!!pin;
  all=(data.bookings||[]).map(x=>{const s1=fromTS(x.starts_at),e1=fromTS(x.ends_at);return{...x,date:s1.date,start:s1.min,end:e1.date===s1.date?e1.min:1440}});
  $('navAdmin').hidden=!adminEmail;render()}
@@ -315,6 +315,7 @@ $('f').addEventListener('submit',async ev=>{ev.preventDefault();const m=$('fMsg'
  catch(x){$('fGo').disabled=false;pendingBump=null;$('fGo').textContent=ed?'Save changes':'Book room';reload();return say(m,friendly(x))}
  const done={...b};say(m,`${ed?'Booking updated':'Booked'}: ${roomName(b.room_id)}, ${dLabel(b.date)}, ${fmt12(b.start)}–${fmt12(b.end)}.${ed?' If you sent an Outlook invite, update its time in Outlook too.':''}`,'ok');
  let after=`<a class="btn" href="${esc(outlookEvent(done))}" target="_blank" rel="noopener">${ed?'Open a new Outlook invite':'Send Outlook invite'}</a>`;
+ if(!ed&&!bumped.length){say(m,`Booked: ${roomName(b.room_id)}, ${dLabel(b.date)}, ${fmt12(b.start)}–${fmt12(b.end)}. Opening your Outlook invite now, press Send there to finish.`,'ok');after=`<a class="btn" href="${esc(outlookEvent(done))}">Open the Outlook invite</a>`;setTimeout(()=>location.assign(outlookEvent(done)),1200)}
  for(const x of bumped)after+=`<a class="btn ghost" href="${esc(changeMail(x,'cancel','Priority meeting',x))}" target="_blank" rel="noopener">Email ${esc(x.owner_email.split('@')[0])} about “${esc(x.title.slice(0,30))}”</a>`;
  $('fAfter').innerHTML=after;$('fAfter').hidden=false;$('fGo').disabled=false;resetForm();reload()});
 $('fReset').onclick=()=>{resetForm();$('fMsg').textContent='';$('fAfter').hidden=true};
