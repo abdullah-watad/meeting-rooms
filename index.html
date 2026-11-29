@@ -98,7 +98,7 @@ footer img{height:22px;width:auto}
  <div class="wrap">
   <div class="brandbar"><img src="watad-logo-reversed.png" alt="WATAD Group, Innovating Excellence" width="900" height="142"><span class="eyebrow">Doha · Qatar</span></div>
   <h1>Book a meeting room</h1>
-  <p class="sub" id="sub">Sign in with your company email to book.</p>
+  <p class="sub" id="sub">Enter your company email to book.</p>
   <div class="who" id="who" hidden><span id="whoName"></span><button type="button" id="signOut">Sign out</button></div>
   <nav id="nav" hidden><a href="#book">Book</a><a href="#mine">My bookings</a><a href="#admin" id="navAdmin" hidden>Admin</a></nav>
   <div class="days" id="days" role="group" aria-label="Choose a day" hidden></div>
@@ -112,10 +112,9 @@ footer img{height:22px;width:auto}
   <form id="si" class="signin" novalidate>
    <h2>Sign in</h2>
    <label>Company email<input type="email" id="siEmail" autocomplete="email" inputmode="email" placeholder="name@watadqatar.com"></label>
-   <label id="siCodeWrap" hidden>Code from the email<input id="siCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label>
    <p class="msg" id="siMsg"></p>
-   <div class="acts"><button class="btn" id="siGo" type="submit">Email me a sign-in code</button><button class="btn ghost" type="button" id="siBack" hidden>Use a different email</button></div>
-   <p class="hint" style="margin:0">You stay signed in on this device, so you only do this once.</p>
+   <div class="acts"><button class="btn" id="siGo" type="submit">Continue</button></div>
+   <p class="hint" style="margin:0">This device remembers your email, so you only do this once.</p>
   </form>
  </section>
 
@@ -146,7 +145,13 @@ footer img{height:22px;width:auto}
  </section>
 
  <section id="v-admin" hidden>
-  <div class="grid">
+  <form id="pinf" class="signin" novalidate hidden>
+   <h2>Admin PIN</h2>
+   <label>Enter the admin PIN<input type="password" id="pin" inputmode="numeric" autocomplete="off"></label>
+   <p class="msg" id="pinMsg"></p>
+   <div class="acts"><button class="btn" type="submit">Open admin</button></div>
+  </form>
+  <div class="grid" id="adminBody" hidden>
    <div>
     <h2 style="margin-bottom:6px">All upcoming bookings</h2>
     <p class="meta" style="margin:0 0 14px">Move or cancel any booking. The organiser sees your note on their bookings, and you can email everyone from Outlook in one tap.</p>
@@ -163,6 +168,7 @@ footer img{height:22px;width:auto}
      <label>Working days<div class="acts" id="sDays"></div></label>
      <label>Book up to (days ahead)<input type="number" id="sAhead" min="1" max="120"></label>
      <label>Admins <span class="hint">Company emails, separated by commas</span><input id="sAdmins"></label>
+     <label>New admin PIN <span class="hint">Leave empty to keep the current PIN</span><input type="password" id="sPin" autocomplete="new-password"></label>
      <p class="msg" id="sMsg"></p>
      <div class="acts"><button class="btn" type="submit">Save settings</button></div>
     </form>
@@ -172,7 +178,7 @@ footer img{height:22px;width:auto}
 </div></main>
 <footer class="band" style="padding-block:20px"><div class="wrap"><img src="watad-mark.svg" alt="" width="40" height="22"><span>WATAD Group · Room booking for staff · Questions: contact the admin team</span></div></footer>
 
-<script src="config.js?v=2"></script>
+<script src="config.js?v=3"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
@@ -194,7 +200,7 @@ const parseEmails=s=>[...new Set(String(s).split(/[,;\s]+/).map(x=>x.trim().toLo
 const okEmail=e=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
 function say(el,t,kind){el.className='msg '+(kind||'err');el.textContent=t}
 
-let sb=null,me='',isAdmin=false,rooms=[],cfg={open:'07:30',close:'17:00',days:[0,1,2,3,4],ahead:30,domain:'watadqatar.com'},admins=[],all=[];
+let sb=null,me='',isAdmin=false,adminEmail=false,pin='',rooms=[],cfg={open:'07:30',close:'17:00',days:[0,1,2,3,4],ahead:30,domain:'watadqatar.com'},admins=[],all=[];
 let sel={date:qNow().date,room:null,start:null,end:null},editing=null,pendingBump=null;
 const roomName=id=>(rooms.find(r=>r.id===id)||{}).name||id;
 const dismissed=new Set((()=>{try{return JSON.parse(localStorage.getItem('dismissed')||'[]')}catch{return[]}})());
@@ -213,16 +219,16 @@ function changeMail(b,kind,note,old){const to=[...new Set([b.owner_email,...(b.a
 /* ---------- data ---------- */
 async function loadAll(){
  const from=new Date(new Date(qNow().date+'T00:00:00+03:00').getTime()-864e5).toISOString();
- const [r,s,a,b]=await Promise.all([sb.from('rooms').select('*').order('sort'),sb.from('app_settings').select('*').eq('id',1).maybeSingle(),sb.from('admins').select('email'),sb.from('bookings').select('*').gte('starts_at',from).order('starts_at').limit(2000)]);
- const err=r.error||s.error||a.error||b.error;if(err)throw err;
- rooms=r.data||[];if(s.data)cfg={open:s.data.open_time.slice(0,5),close:s.data.close_time.slice(0,5),days:s.data.work_days,ahead:s.data.days_ahead,domain:s.data.allowed_domain};
- admins=(a.data||[]).map(x=>x.email.toLowerCase());isAdmin=admins.includes(me);
- all=(b.data||[]).map(x=>{const s1=fromTS(x.starts_at),e1=fromTS(x.ends_at);return{...x,date:s1.date,start:s1.min,end:e1.date===s1.date?e1.min:1440}});
- $('navAdmin').hidden=!isAdmin;render()}
+ const{data,error}=await sb.rpc('rb_load',{p_email:me,p_since:from});if(error)throw error;
+ rooms=data.rooms||[];const st=data.settings;if(st)cfg={open:String(st.open_time).slice(0,5),close:String(st.close_time).slice(0,5),days:st.work_days,ahead:st.days_ahead,domain:st.allowed_domain};
+ admins=(data.admins||[]).map(x=>String(x).toLowerCase());adminEmail=!!data.is_admin_email;isAdmin=adminEmail&&!!pin;
+ all=(data.bookings||[]).map(x=>{const s1=fromTS(x.starts_at),e1=fromTS(x.ends_at);return{...x,date:s1.date,start:s1.min,end:e1.date===s1.date?e1.min:1440}});
+ $('navAdmin').hidden=!adminEmail;render()}
 let loadT;function reload(){clearTimeout(loadT);loadT=setTimeout(()=>loadAll().catch(showErr),250)}
 function showErr(e){say($('gmsg'),friendly(e))}
 function friendly(e){const c=e?.code,m=e?.message||'';
  if(c==='23P01')return'Someone has just booked that time. Pick another slot or room.';
+ if(c==='P0001')return m;
  if(c==='42501'||/row-level security/i.test(m))return`You don't have permission to do that. Only ${cfg.domain} accounts can book, and only admins can change other people's bookings.`;
  if(/Failed to fetch|NetworkError/i.test(m))return'The booking service can’t be reached. Check your connection and try again.';
  return m||'Something went wrong. Try again.'}
@@ -267,24 +273,23 @@ function renderSettings(){$('sRooms').innerHTML=rooms.map((r,i)=>`<fieldset styl
 function render(){$('sub').textContent=`${rooms.map(r=>r.name).join(' and ')} · ${fmt12(t2m(cfg.open))} to ${fmt12(t2m(cfg.close))}, Qatar time`;
  renderDays();renderBoard();renderForm();renderMine();if(isAdmin){renderAdmin();renderQR();if(!$('sf').contains(document.activeElement))renderSettings()}route(true)}
 function route(quiet){let h=location.hash.slice(1)||'book';const m=h.match(/^room-(.+)$/);
- if(!me)h='signin';else{if(m&&rooms.some(r=>r.id===m[1])){sel.room=m[1];$('fRoom').value=m[1];h='book'}if(h==='admin'&&!isAdmin)h='book';if(!['book','mine','admin'].includes(h))h='book'}
+ if(!me)h='signin';else{if(m&&rooms.some(r=>r.id===m[1])){sel.room=m[1];$('fRoom').value=m[1];h='book'}if(h==='admin'&&!adminEmail)h='book';if(!['book','mine','admin'].includes(h))h='book'}
  for(const v of['signin','book','mine','admin'])$('v-'+v).hidden=v!==h;
  for(const a of $('nav').querySelectorAll('a')){if(a.getAttribute('href')==='#'+h)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}
- $('days').hidden=h!=='book';$('nav').hidden=!me;$('who').hidden=!me;if(!quiet&&m)renderBoard()}
+ $('days').hidden=h!=='book';if(h==='admin'){$('pinf').hidden=isAdmin;$('adminBody').hidden=!isAdmin}$('nav').hidden=!me;$('who').hidden=!me;if(!quiet&&m)renderBoard()}
 
 /* ---------- sign in ---------- */
-let siStage='email';
 $('si').addEventListener('submit',async e=>{e.preventDefault();const m=$('siMsg'),email=$('siEmail').value.trim().toLowerCase();
  if(!okEmail(email))return say(m,'Enter your full company email address.');
  if(!email.endsWith('@'+cfg.domain))return say(m,`Use your @${cfg.domain} email address.`);
- $('siGo').disabled=true;
- try{if(siStage==='email'){const{error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:true,emailRedirectTo:location.origin+location.pathname}});if(error)throw error;
-   siStage='code';$('siCodeWrap').hidden=false;$('siBack').hidden=false;$('siEmail').readOnly=true;$('siGo').textContent='Sign in';say(m,`We sent a code to ${email}. It can take a minute, so check your junk folder too. You can also just tap the link in the email.`,'ok');$('siCode').focus()}
-  else{const token=$('siCode').value.trim();if(!/^\d{6,10}$/.test(token))throw{message:'Enter the code from the email.'};const{error}=await sb.auth.verifyOtp({email,token,type:'email'});if(error)throw error}}
- catch(x){say(m,/rate|security purposes/i.test(x.message||'')?'Too many attempts. Wait a minute and try again.':/expired|invalid/i.test(x.message||'')?'That code is wrong or has expired. Check the newest email or send a new code.':(x.message||'Sign in failed. Try again.'))}
+ $('siGo').disabled=true;me=email;
+ try{await loadAll();try{localStorage.setItem('rb_email',me)}catch{}signedIn()}catch(x){me='';say(m,friendly(x))}
  $('siGo').disabled=false});
-$('siBack').onclick=()=>{siStage='email';$('siCodeWrap').hidden=true;$('siBack').hidden=true;$('siEmail').readOnly=false;$('siGo').textContent='Email me a sign-in code';$('siMsg').textContent=''};
-$('signOut').onclick=async()=>{await sb.auth.signOut()};
+function signedIn(){$('whoName').textContent='Booking as '+me;$('siMsg').textContent='';route()}
+$('pinf').addEventListener('submit',async e=>{e.preventDefault();const m=$('pinMsg'),v=$('pin').value.trim();if(!v)return say(m,'Enter the admin PIN.');
+ const{error}=await sb.rpc('rb_admin_check',{p_email:me,p_pin:v});if(error)return say(m,friendly(error));
+ pin=v;try{sessionStorage.setItem('rb_pin',v)}catch{}$('pin').value='';m.textContent='';isAdmin=true;render()});
+$('signOut').onclick=()=>{me='';pin='';isAdmin=false;adminEmail=false;all=[];try{localStorage.removeItem('rb_email');sessionStorage.removeItem('rb_pin')}catch{}$('sub').textContent='Enter your company email to book.';$('siEmail').value='';route()};
 
 /* ---------- booking ---------- */
 function resetForm(){editing=null;pendingBump=null;$('fTitle').textContent='New booking';$('fGo').textContent='Book room';$('fReset').hidden=true;$('fName').value='';$('fAtt').value='';$('fPri').checked=false;sel.start=null;renderBoard()}
@@ -303,10 +308,10 @@ $('f').addEventListener('submit',async ev=>{ev.preventDefault();const m=$('fMsg'
  $('fGo').disabled=true;say(m,'Saving…','ok');
  const row={room_id:b.room_id,starts_at:toISO(b.date,b.start),ends_at:toISO(b.date,b.end),title:b.title,attendees:b.attendees};
  let res,bumped=[];
- try{if(ed)res=await sb.from('bookings').update(row).eq('id',ed.id).select();
-  else if(pri&&c.length){res=await sb.rpc('priority_book',{p_room:b.room_id,p_start:row.starts_at,p_end:row.ends_at,p_title:b.title,p_attendees:b.attendees,p_note:'Priority meeting'});bumped=(res.data||[]).map(x=>({...x,...(()=>{const s=fromTS(x.starts_at),e=fromTS(x.ends_at);return{date:s.date,start:s.min,end:e.min}})()}))}
-  else res=await sb.from('bookings').insert(row).select();
-  if(res.error)throw res.error;if(ed&&!(res.data||[]).length)throw{message:'That booking could not be changed. It may have been cancelled.'}}
+ try{if(ed)res=await sb.rpc('rb_update',{p_email:me,p_id:ed.id,p_room:row.room_id,p_start:row.starts_at,p_end:row.ends_at,p_title:row.title,p_attendees:row.attendees});
+  else if(pri&&c.length){res=await sb.rpc('rb_priority',{p_email:me,p_pin:pin,p_room:b.room_id,p_start:row.starts_at,p_end:row.ends_at,p_title:b.title,p_attendees:b.attendees,p_note:'Priority meeting'});bumped=(res.data||[]).map(x=>({...x,...(()=>{const s=fromTS(x.starts_at),e=fromTS(x.ends_at);return{date:s.date,start:s.min,end:e.min}})()}))}
+  else res=await sb.rpc('rb_book',{p_email:me,p_room:row.room_id,p_start:row.starts_at,p_end:row.ends_at,p_title:row.title,p_attendees:row.attendees});
+  if(res.error)throw res.error}
  catch(x){$('fGo').disabled=false;pendingBump=null;$('fGo').textContent=ed?'Save changes':'Book room';reload();return say(m,friendly(x))}
  const done={...b};say(m,`${ed?'Booking updated':'Booked'}: ${roomName(b.room_id)}, ${dLabel(b.date)}, ${fmt12(b.start)}–${fmt12(b.end)}.${ed?' If you sent an Outlook invite, update its time in Outlook too.':''}`,'ok');
  let after=`<a class="btn" href="${esc(outlookEvent(done))}" target="_blank" rel="noopener">${ed?'Open a new Outlook invite':'Send Outlook invite'}</a>`;
@@ -335,12 +340,12 @@ document.addEventListener('click',async e=>{const btn=e.target.closest('[data-ac
   <div class="acts"><button class="btn" data-act="amove-go" data-id="${esc(b.id)}">Move booking</button><button class="btn ghost" data-act="close" data-id="${esc(b.id)}">Leave as is</button></div><p class="msg"></p></div>`;return}
  const pm=slot?.querySelector('.msg'),rs=slot?.querySelector('.rs')?.value.trim()||'';btn.disabled=true;
  try{let res,nb=b;
-  if(act==='cancel-go')res=await sb.from('bookings').update({status:'cancelled'}).eq('id',b.id).select();
-  else if(act==='acancel-go')res=await sb.from('bookings').update({status:'cancelled',admin_note:rs||null,changed_by:me}).eq('id',b.id).select();
+  if(act==='cancel-go')res=await sb.rpc('rb_cancel',{p_email:me,p_id:b.id});
+  else if(act==='acancel-go')res=await sb.rpc('rb_admin_cancel',{p_email:me,p_pin:pin,p_id:b.id,p_note:rs});
   else if(act==='amove-go'){nb={...b,room_id:slot.querySelector('.mr').value,date:slot.querySelector('.md').value,start:+slot.querySelector('.ms').value,end:+slot.querySelector('.me').value};
    if(nb.end<=nb.start)throw{message:'The end time needs to be after the start time.'};const c=clash(nb.room_id,nb.date,nb.start,nb.end,b.id);if(c.length)throw{message:`That slot is taken by “${c[0].title}”. Cancel it first or choose another time.`};
-   res=await sb.from('bookings').update({room_id:nb.room_id,starts_at:toISO(nb.date,nb.start),ends_at:toISO(nb.date,nb.end),admin_note:rs||null,changed_by:me}).eq('id',b.id).select()}
-  if(res.error)throw res.error;if(!(res.data||[]).length)throw{message:'That booking could not be changed. Refresh and try again.'};
+   res=await sb.rpc('rb_admin_move',{p_email:me,p_pin:pin,p_id:b.id,p_room:nb.room_id,p_start:toISO(nb.date,nb.start),p_end:toISO(nb.date,nb.end),p_note:rs})}
+  if(res.error)throw res.error;
   if(act!=='cancel-go'){$('aDone').innerHTML=`<div class="banner" style="background:var(--free);border:1px solid var(--line)"><b>${act==='acancel-go'?'Cancelled':'Moved'} “${esc(b.title)}”.</b><span class="meta" style="color:inherit">Let ${esc(b.owner_email)} and the invitees know:</span><div class="acts"><a class="btn" href="${esc(changeMail(nb,act==='acancel-go'?'cancel':'move',rs,b))}" target="_blank" rel="noopener">Email them from Outlook</a><button class="btn ghost" type="button" data-done-close>Done</button></div></div>`;$('aDone').scrollIntoView({block:'nearest'})}
   reload()}
  catch(x){btn.disabled=false;if(pm)say(pm,friendly(x));else showErr(x)}});
@@ -354,11 +359,9 @@ $('sf').addEventListener('submit',async e=>{e.preventDefault();const m=$('sMsg')
  const ad=parseEmails($('sAdmins').value);if(!ad.length)return say(m,'Keep at least one admin.');if(ad.some(x=>!x.endsWith('@'+cfg.domain)))return say(m,`Admins need @${cfg.domain} addresses.`);
  if(!ad.includes(me))return say(m,'You can’t remove yourself here. Ask another admin to do it.');
  try{say(m,'Saving…','ok');
-  for(const r of rs){const{error}=await sb.from('rooms').update({name:r.name,capacity:r.capacity}).eq('id',r.id);if(error)throw error}
-  let{error}=await sb.from('app_settings').update({open_time:open,close_time:close,work_days:days,days_ahead:Math.max(1,Math.min(120,+$('sAhead').value||30))}).eq('id',1);if(error)throw error;
-  const add=ad.filter(x=>!admins.includes(x)),del=admins.filter(x=>!ad.includes(x));
-  if(add.length){({error}=await sb.from('admins').insert(add.map(email=>({email}))));if(error)throw error}
-  if(del.length){({error}=await sb.from('admins').delete().in('email',del));if(error)throw error}
+  const np=$('sPin').value.trim();
+  const{error}=await sb.rpc('rb_admin_settings',{p_email:me,p_pin:pin,p_rooms:rs.map(r=>({id:r.id,name:r.name,capacity:r.capacity==null?'':String(r.capacity)})),p_open:open,p_close:close,p_days:days,p_ahead:Math.max(1,Math.min(120,+$('sAhead').value||30)),p_admins:ad,p_new_pin:np});if(error)throw error;
+  if(np){pin=np;try{sessionStorage.setItem('rb_pin',np)}catch{}$('sPin').value=''}
   say(m,'Settings saved.','ok');reload()}catch(x){say(m,friendly(x))}});
 
 window.addEventListener('hashchange',()=>route());
@@ -369,13 +372,10 @@ document.addEventListener('visibilitychange',()=>{if(me&&!document.hidden)reload
 /* ---------- start ---------- */
 if(!C.supabaseUrl||!C.supabaseKey||!window.supabase){say($('gmsg'),!window.supabase?'The booking service could not load. Check your connection and reload.':'This site is not set up yet: add the Supabase details to config.js.');route()}
 else{
- sb=window.supabase.createClient(C.supabaseUrl,C.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit'}});
- let chan=null;
- sb.auth.onAuthStateChange((evt,session)=>{const em=(session?.user?.email||'').toLowerCase();
-  if(em===me&&evt!=='SIGNED_OUT')return;me=em;$('whoName').textContent=me?'Signed in as '+me:'';
-  if(me){loadAll().catch(showErr);if(!chan)chan=sb.channel('bookings').on('postgres_changes',{event:'*',schema:'public',table:'bookings'},reload).subscribe()}
-  else{all=[];isAdmin=false;if(chan){sb.removeChannel(chan);chan=null}$('sub').textContent='Sign in with your company email to book.';route()}});
- setInterval(()=>{if(me&&!document.hidden)reload()},120000);
+ sb=window.supabase.createClient(C.supabaseUrl,C.supabaseKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+ let saved='';try{saved=localStorage.getItem('rb_email')||'';pin=sessionStorage.getItem('rb_pin')||''}catch{}
+ if(saved){me=saved;loadAll().then(signedIn).catch(x=>{me='';showErr(x);route()})}
+ setInterval(()=>{if(me&&!document.hidden)reload()},20000);
  route()}
 }
 </script>
